@@ -72,8 +72,10 @@
     else
     {
         <form method="post" asp-page-handler="Import" data-import-form data-busy-form data-busy-label="Importing…"><input asp-for="Category" type="hidden" id="import-category" /><input asp-for="ScanId" type="hidden" /><input asp-for="Recursive" type="hidden" id="import-recursive" /><input asp-for="Root" type="hidden" id="import-root" />
-        <div class="review-toolbar"><label class="check-label"><input type="checkbox" data-select-all /> Select all discoveries</label><span data-selection-count aria-live="polite">@Model.SelectedIds.Count selected</span></div>
-        <div class="candidate-list">@foreach (var candidate in Model.Result.Candidates)
+        <div class="field"><label for="discovery-search">Search discoveries</label><input type="search" id="discovery-search" data-discovery-search placeholder="Search by name or file path…" autocomplete="off" spellcheck="false" aria-controls="discovery-results" aria-describedby="discovery-result-count" /><small id="discovery-result-count" data-discovery-result-count role="status">Showing @Model.Result.Candidates.Count discoveries</small></div>
+        <div class="review-toolbar"><label class="check-label"><input type="checkbox" data-select-all /> Select all matching discoveries</label><span data-selection-count aria-live="polite">@Model.SelectedIds.Count selected</span></div>
+        <div class="inline-empty" data-discovery-empty hidden><h3>No matching discoveries</h3><p>Try another name or file path, or clear the search.</p></div>
+        <div class="candidate-list" id="discovery-results">@foreach (var candidate in Model.Result.Candidates)
         {
             <label class="candidate"><input type="checkbox" name="SelectedIds" value="@candidate.Id" checked="@Model.SelectedIds.Contains(candidate.Id)" /><span><strong>@candidate.Title</strong><small>@candidate.TargetPath</small></span><span class="candidate-type" aria-hidden="true">@System.IO.Path.GetExtension(candidate.TargetPath).TrimStart('.').ToUpperInvariant()</span></label>
         }</div>

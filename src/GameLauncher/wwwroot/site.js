@@ -28,6 +28,45 @@ function initializeImageLoaders(root = document) {
   });
 }
 initializeImageLoaders();
+// Selection previews artwork; only deliberate activation submits a launch.
+(() => {
+  const stage = document.querySelector('[data-recent-stage]');
+  if (!stage) return;
+  const covers = Array.from(stage.querySelectorAll('[data-recent-entry]'));
+  const image = stage.querySelector('[data-recent-backdrop]');
+  let selected = covers[0];
+  let revision = 0;
+  const select = (cover) => {
+    if (selected === cover) return;
+    selected = cover;
+    covers.forEach((item) => {
+      item.classList.toggle('is-selected', item === cover);
+      item.setAttribute('aria-current', String(item === cover));
+    });
+    stage.querySelector('[data-recent-title]').textContent = cover.dataset.title;
+    stage.querySelector('[data-recent-meta]').textContent = cover.dataset.meta;
+    const current = ++revision;
+    image.hidden = true;
+    image.classList.remove('image-loading');
+    const source = cover.dataset.banner;
+    if (!source) { image.removeAttribute('src'); return; }
+    image.hidden = false;
+    image.classList.add('image-loading');
+    // Replace immediately (no stale game's art); token guards rapid selection changes.
+    image.onload = image.onerror = () => {
+      if (current !== revision) return;
+      image.classList.remove('image-loading');
+      image.hidden = image.naturalWidth === 0;
+    };
+    image.src = source;
+  };
+  covers.forEach((cover) => {
+    cover.addEventListener('focus', () => select(cover));
+    cover.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse') select(cover);
+    });
+  });
+})();
 // Theme preview uses CSSOM properties (allowed by our CSP), not inline CSS text.
 (() => {
   const form = document.querySelector('[data-theme-editor]');
@@ -555,15 +594,40 @@ document.querySelectorAll("[data-import-form]").forEach((form) => {
   const boxes = Array.from(form.querySelectorAll('input[name="SelectedIds"]'));
   const all = form.querySelector("[data-select-all]");
   const count = form.querySelector("[data-selection-count]");
+  const search = form.querySelector("[data-discovery-search]");
+  const resultCount = form.querySelector("[data-discovery-result-count]");
+  const empty = form.querySelector("[data-discovery-empty]");
+  const rows = boxes.map((box) => {
+    const row = box.closest(".candidate");
+    return { box, row, text: `${row.querySelector("strong").textContent} ${row.querySelector("small").textContent}`.toLowerCase() };
+  });
+  const visibleBoxes = () => rows.filter(({ row }) => !row.hidden).map(({ box }) => box);
   const update = () => {
+    const visible = visibleBoxes();
     const selected = boxes.filter((box) => box.checked).length;
-    count.textContent = `${selected} selected`;
-    all.checked = boxes.length > 0 && selected === boxes.length;
-    all.indeterminate = selected > 0 && selected < boxes.length;
+    const visibleSelected = visible.filter((box) => box.checked).length;
+    const hiddenSelected = selected - visibleSelected;
+    count.textContent = `${selected} selected${hiddenSelected ? ` (${hiddenSelected} hidden by search)` : ""}`;
+    all.checked = visible.length > 0 && visibleSelected === visible.length;
+    all.indeterminate = visibleSelected > 0 && visibleSelected < visible.length;
+    all.disabled = visible.length === 0;
   };
-  all.addEventListener("change", () => { boxes.forEach((box) => { box.checked = all.checked; }); update(); });
+  const filter = () => {
+    const query = search.value.trim().toLowerCase();
+    rows.forEach(({ row, text }) => { row.hidden = !text.includes(query); });
+    const visibleCount = visibleBoxes().length;
+    resultCount.textContent = `Showing ${visibleCount} of ${boxes.length} discoveries`;
+    empty.hidden = visibleCount !== 0;
+    update();
+  };
+  search.addEventListener("input", filter);
+  search.addEventListener("keydown", (event) => {
+    // Searching must not implicitly submit the import form.
+    if (event.key === "Enter") event.preventDefault();
+  });
+  all.addEventListener("change", () => { visibleBoxes().forEach((box) => { box.checked = all.checked; }); update(); });
   boxes.forEach((box) => box.addEventListener("change", update));
-  update();
+  filter();
 });
 
 // Browse path buttons on Edit page
@@ -656,6 +720,9 @@ document.querySelectorAll(".browse-path").forEach((button) => {
     // Navigation focuses the centered Play button, but the entire card must be visible.
     const scrollTarget = el.closest('.entry-card') || el;
     scrollTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    // Keep the title and backdrop visible when returning from the library.
+    if (el.matches('[data-recent-entry]'))
+      el.closest('[data-recent-stage]').scrollIntoView({ block: 'nearest', behavior: 'instant' });
   };
   let contentFocus = null;
   const toggleNavigation = () => {
@@ -814,7 +881,7 @@ document.querySelectorAll(".browse-path").forEach((button) => {
     if (card && !el.matches('.overlay-play button, [data-bulk-entry]')) return false;
     return visible(el);
   });
-  const initial = () => document.querySelector('.entry-card .overlay-play button') ||
+  const initial = () => document.querySelector('[data-recent-entry].is-selected') || document.querySelector('.entry-card .overlay-play button') ||
     candidates().find((el) => el.closest('main') && !el.closest('.app-topbar')) || candidates()[0];
   const jumpByThird = (forward) => {
     // Capture the card before closing a menu that might currently own focus.
@@ -870,6 +937,28 @@ document.querySelectorAll(".browse-path").forEach((button) => {
       return;
     }
     if (!active.matches(selector) || !visible(active)) { focus(initial()); return; }
+    if (active.matches('[data-recent-entry]')) {
+      const shelf = Array.from(document.querySelectorAll('[data-recent-entry]'));
+      const index = shelf.indexOf(active);
+      if (direction === 'left' || direction === 'right') {
+        focus(shelf[Math.max(0, Math.min(shelf.length - 1, index + (direction === 'right' ? 1 : -1)))]);
+        return;
+      }
+      if (direction === 'down') {
+        focus(document.querySelector('.entry-grid .overlay-play button') || document.querySelector('.library-toolbar .tab'));
+        return;
+      }
+    }
+    // Up from the grid's first visual row returns to the remembered shelf selection.
+    if (direction === 'up' && active.closest('.entry-grid')) {
+      const first = document.querySelector('.entry-grid .entry-card');
+      const card = active.closest('.entry-card');
+      const recent = document.querySelector('[data-recent-entry].is-selected');
+      if (recent && first && card && Math.abs(first.getBoundingClientRect().top - card.getBoundingClientRect().top) < 2) {
+        focus(recent);
+        return;
+      }
+    }
     const bounds = (el) => (el.closest('.entry-card') || el).getBoundingClientRect();
     const from = bounds(active);
     const horizontal = direction === 'left' || direction === 'right';

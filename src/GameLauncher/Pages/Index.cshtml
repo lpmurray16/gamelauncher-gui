@@ -6,7 +6,7 @@
     ViewData["Title"] = Model.Category.ToString();
     ViewData["Section"] = Model.Category.ToString();
     ViewData["LibraryDashboard"] = true;
-    var featured = Model.Featured;
+    var featured = Model.RecentEntries.FirstOrDefault();
     var featuredHero = featured?.HeroImageFile ?? featured?.CoverImageFile;
     var activeSet = Model.CurrentCollection;
 }
@@ -23,24 +23,40 @@
 
 @if (featured is not null)
 {
-    <section class="hero-banner" aria-label="Featured entry">
-        @if (featuredHero is not null) { <img class="hero-image" src="/artwork/image/@featuredHero" alt="" /> }
-        <div class="hero-content">
-            <div class="hero-copy">
-                <p class="eyebrow">@(featured.LastLaunchedUtc.HasValue ? "JUMP BACK IN" : Model.FeaturedIsFavorite ? "FROM YOUR FAVORITES" : "FEATURED")</p>
-                <h2 title="@featured.Title">@featured.Title</h2>
-                <p class="hero-meta">@(featured.LastLaunchedUtc.HasValue ? $"Last launched {featured.LastLaunchedUtc.Value.ToLocalTime():MMM d · h:mm tt}" : "Ready for your first launch")</p>
-            </div>
-            <form method="post" asp-page-handler="Launch" asp-route-category="@Model.Category" asp-route-collectionId="@Model.CollectionId" asp-route-search="@Model.Search" asp-route-sort="@Model.Sort" asp-route-favorites="@Model.Favorites" data-busy-form data-busy-label="Launching…">
-                <input type="hidden" name="id" value="@featured.Id" />
-                <button class="button launch hero-launch" type="submit"><span aria-hidden="true">▶</span> Play</button>
-            </form>
+    <section class="recent-stage" data-recent-stage aria-label="@(Model.HasLaunchHistory ? "Recently launched" : "Ready to launch")">
+        <img class="recent-backdrop" data-recent-backdrop src="@(featuredHero is null ? null : $"/artwork/image/{featuredHero}")" hidden="@(featuredHero is null)" alt="" />
+        <div class="recent-heading">
+            <p class="eyebrow">@(Model.HasLaunchHistory ? "RECENTLY LAUNCHED" : "READY TO LAUNCH")</p>
+            <h2 data-recent-title>@featured.Title</h2>
+            <p data-recent-meta>@(featured.LastLaunchedUtc.HasValue ? $"Last launched {featured.LastLaunchedUtc.Value.ToLocalTime():MMM d · h:mm tt}" : "Choose an entry to get started")</p>
         </div>
-
+        <div class="recent-shelf" aria-label="Quick launch entries">
+            @foreach (var recent in Model.RecentEntries)
+            {
+                var banner = recent.HeroImageFile ?? recent.CoverImageFile;
+                var selected = recent.Id == featured.Id;
+                <form method="post" asp-page-handler="Launch" asp-route-category="@Model.Category" asp-route-collectionId="@Model.CollectionId" asp-route-search="@Model.Search" asp-route-sort="@Model.Sort" asp-route-favorites="@Model.Favorites" data-busy-form data-busy-label="Launching…" class="recent-item">
+                    <input type="hidden" name="id" value="@recent.Id" />
+                    <button type="submit" class="recent-cover @(selected ? "is-selected" : "")" data-recent-entry data-title="@recent.Title" data-banner="@(banner is null ? "" : $"/artwork/image/{banner}")" data-meta="@(recent.LastLaunchedUtc.HasValue ? $"Last launched {recent.LastLaunchedUtc.Value.ToLocalTime():MMM d · h:mm tt}" : "Ready for your first launch")" aria-label="Play @recent.Title" aria-current="@(selected ? "true" : "false")">
+                        @if (recent.CoverImageFile is not null)
+                        {
+                            <img src="/artwork/image/@recent.CoverImageFile" alt="" />
+                        }
+                        else
+                        {
+                            <span class="recent-fallback">@recent.Title</span>
+                        }
+                        <span class="recent-play" aria-hidden="true">▶ Play</span>
+                    </button>
+                    <span class="recent-caption" title="@recent.Title">@recent.Title</span>
+                </form>
+            }
+        </div>
+        <a class="recent-library-link" href="#library-grid">Library <span aria-hidden="true">↓</span></a>
     </section>
 }
 
-<section class="library-toolbar" aria-label="Filter library">
+<section id="library-grid" class="library-toolbar" aria-label="Filter library">
     <div class="tabs">
         <a class="tab @(!Model.Favorites && activeSet is null ? "selected" : "")" asp-page="/Index" asp-route-category="@Model.Category" asp-route-search="@Model.Search" asp-route-sort="@Model.Sort">All entries <span>@Model.MatchingCount</span></a>
         <a class="tab @(Model.Favorites && activeSet is null ? "selected" : "")" asp-page="/Index" asp-route-category="@Model.Category" asp-route-search="@Model.Search" asp-route-sort="@Model.Sort" asp-route-favorites="true">Favorites <span>@Model.FavoriteCount</span></a>

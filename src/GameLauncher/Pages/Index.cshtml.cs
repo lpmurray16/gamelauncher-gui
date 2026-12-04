@@ -19,8 +19,8 @@ public sealed class IndexModel : UiPageModel
     [BindProperty(SupportsGet = true)] public bool Favorites { get; set; }
     [BindProperty(SupportsGet = true)] public string? Sort { get; set; } = "favorites";
     public List<LibraryEntry> Entries { get; private set; } = new();
-    public LibraryEntry? Featured { get; private set; }
-    public bool FeaturedIsFavorite { get; private set; }
+    public List<LibraryEntry> RecentEntries { get; private set; } = new();
+    public bool HasLaunchHistory { get; private set; }
     public int FavoriteCount { get; private set; }
     public int MatchingCount { get; private set; }
     public List<LibraryCollection> Collections { get; private set; } = new();
@@ -67,11 +67,16 @@ public sealed class IndexModel : UiPageModel
                     .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
             };
             Entries = ordered.ThenBy(e => e.Id).ToList();
-            Featured = Entries.Where(e => e.LastLaunchedUtc.HasValue).MaxBy(e => e.LastLaunchedUtc)
-                ?? Entries.FirstOrDefault(e => e.IsFavorite)
-                ?? Entries.FirstOrDefault(e => e.HeroImageFile is not null || e.CoverImageFile is not null)
-                ?? Entries.FirstOrDefault();
-            FeaturedIsFavorite = Featured?.IsFavorite == true;
+            // The shelf follows category/search, independently of grid sorting and collections.
+            RecentEntries = entries.Where(e => e.LastLaunchedUtc.HasValue)
+                .OrderByDescending(e => e.LastLaunchedUtc)
+                .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(e => e.Id).Take(8).ToList();
+            HasLaunchHistory = RecentEntries.Count > 0;
+            if (!HasLaunchHistory)
+                RecentEntries = entries.OrderByDescending(e => e.IsFavorite)
+                    .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(e => e.Id).Take(8).ToList();
         }
         catch (Exception error) when (IsExpected(error)) { ShowError(error); }
     }
